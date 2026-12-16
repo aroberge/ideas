@@ -1,0 +1,31 @@
+import sys
+from ideas.included import lazy_keyword
+
+import pytest
+
+
+def test_add_hook():
+    hook = lazy_keyword.add_hook()
+    if sys.version_info >= (3, 15):
+        assert hook is None
+    else:
+        assert hook is not None
+
+
+def test_null_test():
+    null_test = "import math"
+    assert null_test == lazy_keyword.transform_source(null_test)
+
+
+def test_lazy_not_allowed_inside_functions():
+    source = """def test():\n lazy import math"""
+    with pytest.raises(
+        SyntaxError, match="lazy import not allowed inside functions"
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(source))
+
+    source = """def test():\n lazy from math import pi"""
+    with pytest.raises(
+        SyntaxError, match="lazy from ... import not allowed inside functions"
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(source))

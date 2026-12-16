@@ -1,0 +1,92 @@
+"""
+lazy keyword
+=============
+
+In Python 3.15, the ``lazy`` keyword was introduced, implementing
+*PEP 810 - Explicit lazy imports*.
+
+
+"""
+
+import sys
+
+NOT_FROM_INSIDE_CLASSES = "lazy from ... import not allowed inside classes"
+
+from ideas import create_hook
+import token_utils
+
+
+class LazySyntaxError(SyntaxError):
+    def __init__(
+        self,
+        message: str,
+        filename: str = "<string>",
+        lineno: int = 1,
+        offset: int = 1,
+        text: str = "",
+    ):
+        super().__init__(message, (filename, lineno, offset, text))
+
+
+def raise_if_syntax_error(stack, line, filename):
+    first_token, second_token = line[0], line[1]
+    inside_def = stack.is_token_in_named_block(first_token, "def")
+    if inside_def:
+        try:
+            text = token_utils.untokenize(line)
+        except Exception:
+            text = "<source not available>"
+        if second_token == "import":
+            raise LazySyntaxError(
+                "lazy import not allowed inside functions",
+                filename=filename,
+                lineno=first_token.start_row,
+                offset=first_token.start_col,
+                text=text,
+            )
+        elif second_token == "from":
+            raise LazySyntaxError(
+                "lazy from ... import not allowed inside functions",
+                filename=filename,
+                lineno=first_token.start_row,
+                offset=first_token.start_col,
+                text=text,
+            )
+
+
+def transform_source(source, filename="<string>", **_kwargs):
+    if sys.version_info >= (3, 15):
+        return source
+    lines = token_utils.get_logical_lines(source)
+    stack = token_utils.IndentStack()
+
+    new_lines = []
+    for line in lines:
+        stack.update(line)
+        if len(line) <= 2:
+            new_lines.append(line)
+            continue
+        if (first_token := line[0]) != "lazy":
+            new_lines.append(line)
+            continue
+        second_token = line[1]
+        if second_token.string not in ["import", "from"]:
+            new_lines.append(line)
+            continue
+
+        raise_if_syntax_error(stack, line, filename)
+
+        first_token.string = second_token.string
+        second_token.string = ""
+        line[0] = first_token
+        line[1] = second_token
+        new_lines.append(line)
+    return token_utils.untokenize(new_lines)
+
+
+def add_hook(**_kwargs):
+    """Creates and automatically adds the import hook in sys.meta_path"""
+    if sys.version_info >= (3, 15):
+        return None
+    hook = create_hook(transform_source=transform_source, name=__name__)
+    return hook
