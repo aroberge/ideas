@@ -29,3 +29,68 @@ def test_lazy_not_allowed_inside_functions():
         SyntaxError, match="lazy from ... import not allowed inside functions"
     ) as exc_info:
         exec(lazy_keyword.transform_source(source))
+
+    source = """async def test():\n lazy import math"""
+    with pytest.raises(
+        SyntaxError, match="lazy import not allowed inside functions"
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(source))
+
+
+def test_lazy_not_allowed_inside_classes():
+    source = """class Test:\n lazy import math"""
+    with pytest.raises(
+        SyntaxError, match="lazy import not allowed inside classes"
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(source))
+
+    source = """class Test:\n lazy from math import pi"""
+    with pytest.raises(
+        SyntaxError, match="lazy from ... import not allowed inside classes"
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(source))
+
+
+def test_no_star_import():
+    source = "lazy from something import *"
+    with pytest.raises(
+        SyntaxError,
+        match=r"^lazy from ... import \* is not allowed",
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(source))
+
+
+def test_no_future_import():
+    source = "lazy from __future__ import annotations"
+    with pytest.raises(
+        SyntaxError,
+        match="lazy from __future__ import is not allowed",
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(source))
+
+
+try_block_1 = """
+try:
+    lazy import json
+except Exception:
+    pass
+"""
+
+try_block_2 = """
+try:
+    sys.modules # trigger the except block
+except* Exception:
+    lazy from sys import modules
+"""
+
+
+def test_lazy_not_allowed_inside_try_except_blocks():
+    with pytest.raises(
+        SyntaxError, match="lazy import not allowed inside try/except blocks"
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(try_block_1))
+
+    with pytest.raises(
+        SyntaxError, match="lazy from ... import not allowed inside try/except blocks"
+    ) as exc_info:
+        exec(lazy_keyword.transform_source(try_block_2))

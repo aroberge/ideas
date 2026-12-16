@@ -29,8 +29,35 @@ class LazySyntaxError(SyntaxError):
 
 
 def raise_if_syntax_error(stack, line, filename):
+    """Raise SyntaxError when 'lazy' is used incorrectly as noted in PEP 810"""
     first_token, second_token = line[0], line[1]
-    inside_def = stack.is_token_in_named_block(first_token, "def")
+    try:
+        text = token_utils.untokenize(line)
+    except Exception:
+        text = "<source not available>"
+
+    if first_token == "lazy" and second_token == "from":
+        if len(line) > 3 and line[2] == "__future__" and line[3] == "import":
+            raise LazySyntaxError(
+                "lazy from __future__ import is not allowed",
+                filename=filename,
+                lineno=first_token.start_row,
+                offset=first_token.start_col,
+                text=text,
+            )
+        for token in line:
+            if token == "*":
+                raise LazySyntaxError(
+                    "lazy from ... import * is not allowed",
+                    filename=filename,
+                    lineno=first_token.start_row,
+                    offset=first_token.start_col,
+                    text=text,
+                )
+
+    inside_def = stack.is_token_in_named_block(
+        first_token, "def"
+    ) or stack.is_token_in_named_block(first_token, "async")
     if inside_def:
         try:
             text = token_utils.untokenize(line)
@@ -47,6 +74,52 @@ def raise_if_syntax_error(stack, line, filename):
         elif second_token == "from":
             raise LazySyntaxError(
                 "lazy from ... import not allowed inside functions",
+                filename=filename,
+                lineno=first_token.start_row,
+                offset=first_token.start_col,
+                text=text,
+            )
+
+    inside_class = stack.is_token_in_named_block(first_token, "class")
+    if inside_class:
+        try:
+            text = token_utils.untokenize(line)
+        except Exception:
+            text = "<source not available>"
+        if second_token == "import":
+            raise LazySyntaxError(
+                "lazy import not allowed inside classes",
+                filename=filename,
+                lineno=first_token.start_row,
+                offset=first_token.start_col,
+                text=text,
+            )
+        elif second_token == "from":
+            raise LazySyntaxError(
+                "lazy from ... import not allowed inside classes",
+                filename=filename,
+                lineno=first_token.start_row,
+                offset=first_token.start_col,
+                text=text,
+            )
+
+    inside_try = stack.is_token_in_named_block(first_token, "try")
+    if inside_try:
+        try:
+            text = token_utils.untokenize(line)
+        except Exception:
+            text = "<source not available>"
+        if second_token == "import":
+            raise LazySyntaxError(
+                "lazy import not allowed inside try/except blocks",
+                filename=filename,
+                lineno=first_token.start_row,
+                offset=first_token.start_col,
+                text=text,
+            )
+        elif second_token == "from":
+            raise LazySyntaxError(
+                "lazy from ... import not allowed inside try/except blocks",
                 filename=filename,
                 lineno=first_token.start_row,
                 offset=first_token.start_col,
