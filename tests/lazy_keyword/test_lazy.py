@@ -101,5 +101,4 @@ def test_simple_program():
     from . import lazy_example
     from math import isclose
 
-    print(f"{lazy_example.zero=}")
     assert isclose(lazy_example.zero, 0.0, abs_tol=1e-8)
