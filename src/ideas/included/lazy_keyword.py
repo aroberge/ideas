@@ -133,6 +133,7 @@ def transform_source(source, filename="<string>", **_kwargs):
     lines = token_utils.get_logical_lines(source)
     stack = token_utils.IndentStack()
     lazy_importer_needed = False
+    lazily_imported_modules = set([])
 
     new_lines = []
     for line in lines:
@@ -150,6 +151,9 @@ def transform_source(source, filename="<string>", **_kwargs):
 
         raise_if_syntax_error(stack, line, filename)
 
+        # first token is now "lazy" and second token is either "import" or "from"
+        lazily_imported_modules.add(line[2].string)
+
         first_token.string = "with lazy_importer(): "
         lazy_importer_needed = True
         line[0] = first_token
@@ -157,7 +161,14 @@ def transform_source(source, filename="<string>", **_kwargs):
 
     new_source = token_utils.untokenize(new_lines)
     if lazy_importer_needed:
-        return "from ideas.included._lazy_importer import lazy_importer\n" + new_source
+        import_line = "from ideas.included._lazy_importer import lazy_importer\n"
+        lazily_imported_modules_line = ""
+        if lazily_imported_modules:
+            lazily_imported_modules_line = (
+                f"__lazy_modules__ = {repr(lazily_imported_modules)}\n"
+            )
+        new_source = import_line + lazily_imported_modules_line + new_source
+        print(new_source)
     return new_source
 
 
