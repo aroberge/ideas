@@ -94,3 +94,12 @@ def test_lazy_not_allowed_inside_try_except_blocks():
         SyntaxError, match="lazy from ... import not allowed inside try/except blocks"
     ) as exc_info:
         exec(lazy_keyword.transform_source(try_block_2))
+
+
+def test_simple_program():
+    hook = lazy_keyword.add_hook()
+    from . import lazy_example
+    from math import isclose
+
+    print(f"{lazy_example.zero=}")
+    assert isclose(lazy_example.zero, 0.0, abs_tol=1e-8)

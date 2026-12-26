@@ -132,6 +132,7 @@ def transform_source(source, filename="<string>", **_kwargs):
         return source
     lines = token_utils.get_logical_lines(source)
     stack = token_utils.IndentStack()
+    lazy_importer_needed = False
 
     new_lines = []
     for line in lines:
@@ -149,12 +150,15 @@ def transform_source(source, filename="<string>", **_kwargs):
 
         raise_if_syntax_error(stack, line, filename)
 
-        first_token.string = second_token.string
-        second_token.string = ""
+        first_token.string = "with lazy_importer(): "
+        lazy_importer_needed = True
         line[0] = first_token
-        line[1] = second_token
         new_lines.append(line)
-    return token_utils.untokenize(new_lines)
+
+    new_source = token_utils.untokenize(new_lines)
+    if lazy_importer_needed:
+        return "from ideas.included._lazy_importer import lazy_importer\n" + new_source
+    return new_source
 
 
 def add_hook(**_kwargs):
