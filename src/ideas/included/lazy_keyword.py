@@ -17,6 +17,9 @@ import token_utils
 
 
 class LazySyntaxError(SyntaxError):
+    """Class used to reproduce the specific syntax error messages produced by
+    Python 3.15 and later when the lazy keyword is used in the wrong context."""
+
     def __init__(
         self,
         message: str,
@@ -128,8 +131,10 @@ def raise_if_syntax_error(stack, line, filename):
 
 
 def transform_source(source, filename="<string>", **_kwargs):
-    if sys.version_info >= (3, 15):
-        return source
+    """Transforms the source so that the lazy keyword is replaced
+    by a context manager."""
+    assert sys.version_info < (3, 15)
+
     lines = token_utils.get_logical_lines(source)
     stack = token_utils.IndentStack()
     lazy_importer_needed = False
