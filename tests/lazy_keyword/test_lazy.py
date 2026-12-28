@@ -5,6 +5,10 @@ import pytest
 
 
 def transform_source(source):
+    """This is used when we want to ensure that the result is identical
+    for all Python versions; for example, we want to generate the same
+    SyntaxError message when the lazy keyword is used incorrectly, whether
+    or not the Python version allows the use of the lazy keyword."""
     if sys.version_info >= (3, 15):
         return source
     return lazy_keyword.transform_source(source)
@@ -100,6 +104,20 @@ def test_lazy_not_allowed_inside_try_except_blocks():
         SyntaxError, match="lazy from ... import not allowed inside try/except blocks"
     ) as exc_info:
         exec(transform_source(try_block_2))
+
+
+@pytest.mark.skipif(sys.version_info > (3, 14), reason="requires python3.14 or lower")
+def test_import_before_first_statement():
+    simple_docstring_in = """'''docstring'''
+# comment
+lazy import math
+"""
+    simple_docstring_out = """'''docstring'''
+from ideas.included._lazy_importer import lazy_importer
+__lazy_modules__ = {'math'}
+with lazy_importer(): import math
+"""
+    assert simple_docstring_out == transform_source(simple_docstring_in)
 
 
 def test_simple_program():

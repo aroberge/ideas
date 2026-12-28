@@ -135,21 +135,41 @@ def transform_source(source, filename="<string>", **_kwargs):
     by a context manager."""
     assert sys.version_info < (3, 15)
 
+    # This source transformation will:
+    # 1. raise a SyntaxError is the lazy keyword is used in an inappropriate context.
+    # 2. Ensure that any module docstring present will still be the first token
+    #    after transformation
+    # 3. Ensure that any `from __future__ import ...` line present will not be
+    #    preceded by other statements
+    # 4. Replace the lazy keyword by the context manager "with lazy_importer():"
+    #    ensuring that it is imported.
+    # 5. Extract the fully qualified module names from either 'lazy import module.name'
+    #    or 'lazy from module.name import ...' and ensure it is added to
+    #    "__lazy_modules__"
+
     lines = token_utils.get_logical_lines(source)
     stack = token_utils.IndentStack()
     lazy_importer_needed = False
     lazily_imported_modules = set([])
 
     new_lines = []
-    for line in lines:
+    insertion_index = 0
+    for index, line in enumerate(lines):
         stack.update(line)
         if len(line) <= 2:
             new_lines.append(line)
             continue
-        if (first_token := line[0]) != "lazy":
+
+        first_token, second_token = line[0], line[1]
+        if insertion_index == 0:
+            if first_token == "from" and second_token == "__future__":
+                insertion_index = index + 1
+            else:
+                insertion_index = index
+
+        if first_token != "lazy":
             new_lines.append(line)
             continue
-        second_token = line[1]
         if second_token.string not in ["import", "from"]:
             new_lines.append(line)
             continue
@@ -159,12 +179,11 @@ def transform_source(source, filename="<string>", **_kwargs):
         # first token is now "lazy" and second token is either "import" or "from"
         lazily_imported_modules.add(line[2].string)
 
-        first_token.string = "with lazy_importer(): "
+        first_token.string = "with lazy_importer():"
         lazy_importer_needed = True
         line[0] = first_token
         new_lines.append(line)
 
-    new_source = token_utils.untokenize(new_lines)
     if lazy_importer_needed:
         import_line = "from ideas.included._lazy_importer import lazy_importer\n"
         lazily_imported_modules_line = ""
@@ -172,8 +191,8 @@ def transform_source(source, filename="<string>", **_kwargs):
             lazily_imported_modules_line = (
                 f"__lazy_modules__ = {repr(lazily_imported_modules)}\n"
             )
-        new_source = import_line + lazily_imported_modules_line + new_source
-        print(new_source)
+        new_lines.insert(insertion_index, [import_line + lazily_imported_modules_line])
+    new_source = token_utils.untokenize(new_lines)
     return new_source
 
 
