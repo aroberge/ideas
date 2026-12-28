@@ -11,6 +11,7 @@ In Python 3.15, the ``lazy`` keyword was introduced, implementing
 import sys
 
 NOT_FROM_INSIDE_CLASSES = "lazy from ... import not allowed inside classes"
+CONSOLE_WARNING = True
 
 from ideas import create_hook
 import token_utils
@@ -29,6 +30,53 @@ class LazySyntaxError(SyntaxError):
         text: str = "",
     ):
         super().__init__(message, (filename, lineno, offset, text))
+
+
+def validate_one_liner(line, filename):
+    """Raise SyntaxError when 'lazy' is used incorrectly as noted in PEP 810"""
+    # We are looking at preventing something like
+    #   def test(): lazy import ...
+    # We already know that the first token is in ["async", "def", "class"]
+    first_token = line[0]
+    try:
+        text = token_utils.untokenize(line)
+    except Exception:
+        text = "<source not available>"
+    for token, next_ in token_utils.pairwise(line):
+        if token == "lazy" and next_ == "import":
+            if first_token == "class":
+                raise LazySyntaxError(
+                    "lazy import not allowed inside classes",
+                    filename=filename,
+                    lineno=first_token.start_row,
+                    offset=first_token.start_col,
+                    text=text,
+                )
+            else:
+                raise LazySyntaxError(
+                    "lazy import not allowed inside functions",
+                    filename=filename,
+                    lineno=first_token.start_row,
+                    offset=first_token.start_col,
+                    text=text,
+                )
+        elif token == "lazy" and next_ == "from":
+            if first_token == "class":
+                raise LazySyntaxError(
+                    "lazy from ... import not allowed inside classes",
+                    filename=filename,
+                    lineno=first_token.start_row,
+                    offset=first_token.start_col,
+                    text=text,
+                )
+            else:
+                raise LazySyntaxError(
+                    "lazy from ... import not allowed inside functions",
+                    filename=filename,
+                    lineno=first_token.start_row,
+                    offset=first_token.start_col,
+                    text=text,
+                )
 
 
 def raise_if_syntax_error(stack, line, filename):
@@ -133,6 +181,14 @@ def raise_if_syntax_error(stack, line, filename):
 def transform_source(source, filename="<string>", **_kwargs):
     """Transforms the source so that the lazy keyword is replaced
     by a context manager."""
+    global CONSOLE_WARNING
+    if filename.endswith("_lazy_importer.py"):
+        return source
+    if filename == "*Ideas Console*":
+        if CONSOLE_WARNING:
+            print("\nIMPORTANT: Code execution disabled in the console.\n")
+            print("  Showing only the result of the code transformation\n")
+            CONSOLE_WARNING = False
     assert sys.version_info < (3, 15)
 
     # This source transformation will:
@@ -167,6 +223,19 @@ def transform_source(source, filename="<string>", **_kwargs):
             else:
                 insertion_index = index
 
+        if first_token in ["def", "class", "async"]:
+            # Guard against the possibility that we have a one liner like
+            #    def test(): lazy import ...
+            # which would be a syntax error
+            if filename == "*Ideas Console*":
+                try:
+                    validate_one_liner(line, filename)
+                except LazySyntaxError as exc:
+                    print(str(exc))
+                    return "\n"
+            validate_one_liner(line, filename)
+            new_lines.append(line)
+
         if first_token != "lazy":
             new_lines.append(line)
             continue
@@ -174,10 +243,22 @@ def transform_source(source, filename="<string>", **_kwargs):
             new_lines.append(line)
             continue
 
+        # Ensure that we are not using a lazy import where it would be a SyntaxError
+        if filename == "*Ideas Console*":
+            try:
+                raise_if_syntax_error(stack, line, filename)
+            except LazySyntaxError as exc:
+                print(str(exc))
+                return "\n"
         raise_if_syntax_error(stack, line, filename)
 
         # first token is now "lazy" and second token is either "import" or "from"
-        lazily_imported_modules.add(line[2].string)
+        module_name = ""
+        for token in line[2:]:
+            if token.string == "import" or token.string == "\n":
+                break
+            module_name += token.string
+        lazily_imported_modules.add(module_name)
 
         first_token.string = "with lazy_importer():"
         lazy_importer_needed = True
@@ -193,6 +274,9 @@ def transform_source(source, filename="<string>", **_kwargs):
             )
         new_lines.insert(insertion_index, [import_line + lazily_imported_modules_line])
     new_source = token_utils.untokenize(new_lines)
+    if filename == "*Ideas Console*":
+        print(new_source)
+        return "\n"
     return new_source
 
 

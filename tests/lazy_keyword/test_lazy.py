@@ -46,6 +46,25 @@ def test_lazy_not_allowed_inside_functions():
     ) as exc_info:
         exec(transform_source(source))
 
+    # Repeat the tests as one-liners, when we don't have a code block
+    source = """def test(): lazy import math"""
+    with pytest.raises(
+        SyntaxError, match="lazy import not allowed inside functions"
+    ) as exc_info:
+        exec(transform_source(source))
+
+    source = """def test(): lazy from math import pi #comment"""
+    with pytest.raises(
+        SyntaxError, match="lazy from ... import not allowed inside functions"
+    ) as exc_info:
+        exec(transform_source(source))
+
+    source = """async def test(): lazy import math"""
+    with pytest.raises(
+        SyntaxError, match="lazy import not allowed inside functions"
+    ) as exc_info:
+        exec(transform_source(source))
+
 
 def test_lazy_not_allowed_inside_classes():
     source = """class Test:\n lazy import math"""
@@ -55,6 +74,19 @@ def test_lazy_not_allowed_inside_classes():
         exec(transform_source(source))
 
     source = """class Test:\n lazy from math import pi"""
+    with pytest.raises(
+        SyntaxError, match="lazy from ... import not allowed inside classes"
+    ) as exc_info:
+        exec(transform_source(source))
+
+    # Repeat the tests as one-liners, when we don't have a code block
+    source = """class Test: lazy import math"""
+    with pytest.raises(
+        SyntaxError, match="lazy import not allowed inside classes"
+    ) as exc_info:
+        exec(transform_source(source))
+
+    source = """class Test: lazy from math import pi"""
     with pytest.raises(
         SyntaxError, match="lazy from ... import not allowed inside classes"
     ) as exc_info:
@@ -129,6 +161,17 @@ from ideas.included._lazy_importer import lazy_importer
 __lazy_modules__ = {'math'}
 with lazy_importer(): import math
 """
+
+
+@pytest.mark.skipif(sys.version_info > (3, 14), reason="requires python3.14 or lower")
+def test_extract_module_name():
+    source = "lazy import os.path"
+    result = transform_source(source)
+    assert "__lazy_modules__ = {'os.path'}" in result
+
+    source = "lazy from os.path import pardir"
+    result = transform_source(source)
+    assert "__lazy_modules__ = {'os.path'}" in result
 
 
 def test_simple_program():
