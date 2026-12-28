@@ -119,6 +119,17 @@ with lazy_importer(): import math
 """
     assert simple_docstring_out == transform_source(simple_docstring_in)
 
+    simple_docstring_with_future_statement_in = """'''docstring'''
+from __future__ import annotations
+lazy import math
+"""
+    simple_docstring_with_future_statement_out = """'''docstring'''
+from __future__ import annotations
+from ideas.included._lazy_importer import lazy_importer
+__lazy_modules__ = {'math'}
+with lazy_importer(): import math
+"""
+
 
 def test_simple_program():
     hook = lazy_keyword.add_hook()
