@@ -201,3 +201,11 @@ lazy import json
 """
     result = transform_source(source)
     assert "{'math', 'json'}" in result or "{'json', 'math'}" in result
+
+
+def test_lazy_import_via_lazy_modules_variable():
+    hook = lazy_keyword.add_hook()
+    from . import lazy_modules_example
+
+    assert not lazy_modules_example.json_loaded
+    assert lazy_modules_example.decimal_loaded

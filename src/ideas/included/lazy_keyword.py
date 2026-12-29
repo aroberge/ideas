@@ -16,6 +16,32 @@ import token_utils
 
 CONSOLE_WARNING = True
 
+# --- Note about SyntaxError ---
+#
+# As noted in PEP 810, lazy imports cannot occur within a function,
+# within a class, or in a try/except code block: attempting to do so
+# will result in a SyntaxError raised by the parser
+#
+# The code transformations we do are done at the token level, without
+# using a traditional parser based on Python's grammar. As a result,
+# to determine if a SyntaxError has occurred due to a misuse of the lazy
+# keyword, we must use some heuristics relying on examining where
+# the lazy keyword is used among other tokens.
+#
+# Using token_utils IndentStack, we can determine if a given line occurs
+# within a code block. We make use of this information to catch some
+# syntax errors.
+# However, if the body of a code block is a single line, it can be instead
+# written on the same line that would normally introduce the code block.
+# For example, the two following definitions are completely equivalent
+# for Python, but are treated differently when one does a tokenization and
+# proceed line by line.
+#
+#    def test():
+#         lazy import math  # syntax error
+#
+#    def test(): lazy import math  # syntax error
+
 
 class LazySyntaxError(SyntaxError):
     """Class used to reproduce the specific syntax error messages produced by
@@ -245,7 +271,8 @@ def transform_source(source, filename="<string>", **_kwargs):
     lines = token_utils.get_logical_lines(source)
     stack = token_utils.IndentStack()
     lazy_importer_needed = False
-    lazily_imported_modules = set([])
+    lazily_imported_modules = set()
+    original__lazy_modules__ = set()
 
     new_lines = []
     insertion_index = 0
@@ -270,15 +297,36 @@ def transform_source(source, filename="<string>", **_kwargs):
             if syntax_error_in_one_liner(line, filename):
                 return "\n"
             new_lines.append(line)
+            continue
 
         if first_token == "__lazy_modules__":
+            lazy_importer_needed = True
             text = token_utils.untokenize(line)
             value = text.split("=")[1]
             container = set(ast.literal_eval(value))
-            lazily_imported_modules.update(container)
+            # Python might not care about spaces between names like "os . path"
+            # but we do.
+            for name in container:
+                name = name.replace(" ", "")
+                lazily_imported_modules.add(name)
+                original__lazy_modules__.add(name)
             continue
 
-        if first_token != "lazy":
+        if first_token == "import":
+            module_name = ""
+            for token in line[1:]:
+                if token.string == "\n":
+                    break
+                module_name += token.string
+            if (
+                module_name in original__lazy_modules__
+            ):  # lazy import without lazy keyword!
+                first_token.string = "with lazy_importer(): import"
+                lazy_importer_needed = True
+            new_lines.append(line)
+            continue
+
+        elif first_token != "lazy":
             new_lines.append(line)
             continue
         if second_token.string not in ["import", "from"]:
