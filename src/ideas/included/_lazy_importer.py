@@ -1,9 +1,13 @@
 """Implements deferred imports using documented Python protocols."""
 
-#
 # Adapted from https://github.com/pganssle/lazy_importer
 # Apache license: https://github.com/pganssle/lazy_importer/blob/main/LICENSE
-
+#
+# The only significant changes is that, before any call to __import__,
+# a comparable call to importlib.import_module is attempted. When such a
+# call is succesful, the lazy_keyword import hook can do the required
+# code transformation. The following call to __import__ retrieves
+# the transformed module from sys.modules instead of the version from file.
 
 from __future__ import annotations
 
@@ -445,7 +449,7 @@ def lazy_importer() -> contextlib.AbstractContextManager[None]:
     Each import checks membership in its module's current declaration. The
     fallback context is single-use and applies to imports on the current thread.
     Module-level blocks containing only imports avoid differences from native
-    lazy imports described in the README.
+    lazy imports described in
+    https://github.com/pganssle/lazy_importer/blob/main/README.md
     """
-    print("lazy_importer called")
     return _HOOK.activate()
