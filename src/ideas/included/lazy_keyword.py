@@ -31,7 +31,18 @@ class LazySyntaxError(SyntaxError):
         super().__init__(message, (filename, lineno, offset, text))
 
 
-def validate_one_liner(line, filename):
+def syntax_error_in_one_liner(line, filename):
+    if filename != "*Ideas Console*":
+        return _syntax_error_in_one_liner(line, filename)
+    try:
+        _syntax_error_in_one_liner(line, filename)
+    except LazySyntaxError as exc:
+        print(str(exc))
+        return True
+    return False
+
+
+def _syntax_error_in_one_liner(line, filename):
     """Raise SyntaxError when 'lazy' is used incorrectly as noted in PEP 810"""
     # We are looking at preventing something like
     #   def test(): lazy import ...
@@ -78,7 +89,18 @@ def validate_one_liner(line, filename):
                 )
 
 
-def raise_if_syntax_error(stack, line, filename):
+def syntax_error_in_code_block(stack, line, filename):
+    if filename != "*Ideas Console*":
+        return _syntax_error_in_code_block(stack, line, filename)
+    try:
+        _syntax_error_in_code_block(stack, line, filename)
+    except LazySyntaxError as exc:
+        print(str(exc))
+        return True
+    return False
+
+
+def _syntax_error_in_code_block(stack, line, filename):
     """Raise SyntaxError when 'lazy' is used incorrectly as noted in PEP 810"""
     first_token, second_token = line[0], line[1]
     try:
@@ -225,14 +247,10 @@ def transform_source(source, filename="<string>", **_kwargs):
         if first_token in ["def", "class", "async"]:
             # Guard against the possibility that we have a one liner like
             #    def test(): lazy import ...
-            # which would be a syntax error
-            if filename == "*Ideas Console*":
-                try:
-                    validate_one_liner(line, filename)
-                except LazySyntaxError as exc:
-                    print(str(exc))
-                    return "\n"
-            validate_one_liner(line, filename)
+            # which would be a syntax error which will be raised
+            # unless we are using the Ideas Console
+            if syntax_error_in_one_liner(line, filename):
+                return "\n"
             new_lines.append(line)
 
         if first_token != "lazy":
@@ -243,13 +261,8 @@ def transform_source(source, filename="<string>", **_kwargs):
             continue
 
         # Ensure that we are not using a lazy import where it would be a SyntaxError
-        if filename == "*Ideas Console*":
-            try:
-                raise_if_syntax_error(stack, line, filename)
-            except LazySyntaxError as exc:
-                print(str(exc))
-                return "\n"
-        raise_if_syntax_error(stack, line, filename)
+        if syntax_error_in_code_block(stack, line, filename):
+            return "\n"
 
         # first token is now "lazy" and second token is either "import" or "from"
         module_name = ""
