@@ -180,3 +180,14 @@ def test_simple_program():
     from math import isclose
 
     assert isclose(lazy_example.zero, 0.0, abs_tol=1e-8)
+
+
+def test_resolve():
+    hook = lazy_keyword.add_hook()
+    from . import resolve_example
+
+    if sys.version_info >= (3, 15):
+        assert resolve_example.before_resolve
+    else:
+        assert not resolve_example.before_resolve
+    assert resolve_example.after_resolve

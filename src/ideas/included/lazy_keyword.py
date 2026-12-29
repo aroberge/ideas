@@ -9,12 +9,11 @@ In Python 3.15, the ``lazy`` keyword was introduced, implementing
 """
 
 import sys
-
-NOT_FROM_INSIDE_CLASSES = "lazy from ... import not allowed inside classes"
-CONSOLE_WARNING = True
-
 from ideas import create_hook
+from ideas.included._lazy_importer import resolve  # noqa
 import token_utils
+
+CONSOLE_WARNING = True
 
 
 class LazySyntaxError(SyntaxError):
