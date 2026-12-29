@@ -8,6 +8,7 @@ In Python 3.15, the ``lazy`` keyword was introduced, implementing
 
 """
 
+import ast
 import sys
 from ideas import create_hook
 from ideas.included._lazy_importer import resolve  # noqa
@@ -46,7 +47,8 @@ def _syntax_error_in_one_liner(line, filename):
     """Raise SyntaxError when 'lazy' is used incorrectly as noted in PEP 810"""
     # We are looking at preventing something like
     #   def test(): lazy import ...
-    # We already know that the first token is in ["async", "def", "class"]
+    # We already know that the first token is in
+    #  ["async", "def", "class", "try", "except", "finally"]
     first_token = line[0]
     try:
         text = token_utils.untokenize(line)
@@ -62,9 +64,17 @@ def _syntax_error_in_one_liner(line, filename):
                     offset=first_token.start_col,
                     text=text,
                 )
-            else:
+            elif first_token == "def" or first_token == "async":
                 raise LazySyntaxError(
                     "lazy import not allowed inside functions",
+                    filename=filename,
+                    lineno=first_token.start_row,
+                    offset=first_token.start_col,
+                    text=text,
+                )
+            else:
+                raise LazySyntaxError(
+                    "lazy import not allowed inside try/except blocks",
                     filename=filename,
                     lineno=first_token.start_row,
                     offset=first_token.start_col,
@@ -79,9 +89,17 @@ def _syntax_error_in_one_liner(line, filename):
                     offset=first_token.start_col,
                     text=text,
                 )
-            else:
+            elif first_token == "def" or first_token == "async":
                 raise LazySyntaxError(
                     "lazy from ... import not allowed inside functions",
+                    filename=filename,
+                    lineno=first_token.start_row,
+                    offset=first_token.start_col,
+                    text=text,
+                )
+            else:
+                raise LazySyntaxError(
+                    "lazy from ... import not allowed inside try/except blocks",
                     filename=filename,
                     lineno=first_token.start_row,
                     offset=first_token.start_col,
@@ -244,7 +262,7 @@ def transform_source(source, filename="<string>", **_kwargs):
             else:
                 insertion_index = index
 
-        if first_token in ["def", "class", "async"]:
+        if first_token in ["def", "class", "async", "try", "except", "finally"]:
             # Guard against the possibility that we have a one liner like
             #    def test(): lazy import ...
             # which would be a syntax error which will be raised
@@ -252,6 +270,13 @@ def transform_source(source, filename="<string>", **_kwargs):
             if syntax_error_in_one_liner(line, filename):
                 return "\n"
             new_lines.append(line)
+
+        if first_token == "__lazy_modules__":
+            text = token_utils.untokenize(line)
+            value = text.split("=")[1]
+            container = set(ast.literal_eval(value))
+            lazily_imported_modules.update(container)
+            continue
 
         if first_token != "lazy":
             new_lines.append(line)

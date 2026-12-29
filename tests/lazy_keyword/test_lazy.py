@@ -191,3 +191,13 @@ def test_resolve():
     else:
         assert not resolve_example.before_resolve
     assert resolve_example.after_resolve
+
+
+@pytest.mark.skipif(sys.version_info > (3, 14), reason="requires python3.14 or lower")
+def test_updating_existing_lazy_modules():
+    source = """
+__lazy_modules__ = {'math'}
+lazy import json
+"""
+    result = transform_source(source)
+    assert "{'math', 'json'}" in result or "{'json', 'math'}" in result
