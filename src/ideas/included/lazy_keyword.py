@@ -300,7 +300,6 @@ def transform_source(source, filename="<string>", **_kwargs):
             continue
 
         if first_token == "__lazy_modules__":
-            lazy_importer_needed = True
             text = token_utils.untokenize(line)
             value = text.split("=")[1]
             container = set(ast.literal_eval(value))
