@@ -1,5 +1,4 @@
 import sys
-__lazy_modules__ = {"json", "math"}
 if 'json' in sys.modules:
     del sys.modules['json']
 if 'math' in sys.modules:

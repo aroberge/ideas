@@ -210,3 +210,12 @@ def test_lazy_import_via_lazy_modules_variable():
     assert not lazy_modules_example.json_loaded
     assert lazy_modules_example.decimal_loaded
     assert not lazy_modules_example.math_loaded
+
+
+def test_lazy_modules_separated_by_comma():
+    hook = lazy_keyword.add_hook()
+    from . import lazy_example2
+
+    assert not lazy_example2.json_loaded
+    assert not lazy_example2.math_loaded
+    assert lazy_example2.math_loaded_after

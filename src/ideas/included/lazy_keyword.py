@@ -11,10 +11,179 @@ In Python 3.15, the ``lazy`` keyword was introduced, implementing
 import ast
 import sys
 from ideas import create_hook
+from token_utils import get_logical_lines, IndentStack, pairwise, untokenize
+
+# Make "resolve" available to users of this code while
+# allowing us to rename the private module
 from ideas.included._lazy_importer import resolve  # noqa
-import token_utils
 
 CONSOLE_WARNING = True
+
+
+def add_hook(**_kwargs):
+    """Creates and automatically adds the import hook in sys.meta_path"""
+    if sys.version_info >= (3, 15):
+        return None
+    hook = create_hook(transform_source=transform_source, name=__name__)
+    return hook
+
+
+def transform_source(source, filename="<string>", **_kwargs):
+    """Transforms the source so that the lazy keyword is replaced
+    by a context manager."""
+    global CONSOLE_WARNING
+    if filename.endswith("_lazy_importer.py"):
+        return source
+    if filename == "*Ideas Console*":
+        if CONSOLE_WARNING:
+            print("\nIMPORTANT: Code execution disabled in the console.\n")
+            print("  Showing only the result of the code transformation.\n")
+            CONSOLE_WARNING = False
+    assert sys.version_info < (3, 15)
+
+    # This source transformation will:
+    # 1. raise a SyntaxError is the lazy keyword is used in an inappropriate context.
+    # 2. Ensure that any module docstring present will still be the first token
+    #    after transformation
+    # 3. Ensure that any `from __future__ import ...` line present will not be
+    #    preceded by other statements
+    # 4. Replace the lazy keyword by the context manager "with lazy_importer():"
+    #    ensuring that it is imported.
+    # 5. Extract the fully qualified module names from either 'lazy import module.name'
+    #    or 'lazy from module.name import ...' and ensure it is added to
+    #    "__lazy_modules__"
+
+    # TODO: get proper module names for "lazy import mod1, mod2"
+
+    lines = get_logical_lines(source)
+    stack = IndentStack()
+    lazy_importer_needed = False
+    lazily_imported_modules = set()
+    original__lazy_modules__ = set()
+    new_lines = []
+    insertion_index = 0
+
+    for index, line in enumerate(lines):
+        stack.update(line)
+        if len(line) <= 2:  # comment or docstring ...
+            new_lines.append(line)
+            continue
+
+        first_token, second_token = line[0], line[1]
+        # Identify where we might want to insert some code before any import
+        # take place, but without affecting the docstring or any encoding comment
+        if insertion_index == 0:
+            if first_token == "from" and second_token == "__future__":
+                insertion_index = index + 1
+                new_lines.append(line)
+                continue
+            else:
+                insertion_index = index
+
+        if first_token == "__lazy_modules__":
+            text = untokenize(line)
+            value = text.split("=")[1]
+            container = set(ast.literal_eval(value))
+            # Python might not care about spaces between names like "os . path"
+            # but we do.
+            for name in container:
+                name = name.replace(" ", "")
+                lazily_imported_modules.add(name)
+                original__lazy_modules__.add(name)
+            continue
+
+        if first_token in ["def", "class", "async", "try", "except", "finally"]:
+            # Guard against the possibility that we have a one liner like
+            #    def test(): lazy import ...
+            # which would be a syntax error which will be raised
+            # unless we are using the Ideas Console
+            if syntax_error_in_one_liner(line, filename):
+                return "\n"
+            new_lines.append(line)
+            continue
+
+        if first_token == "import":
+            module_name = ""
+            for token in line[1:]:
+                if token.string == "\n":
+                    break
+                module_name += token.string
+            # WARNING: This might not be right.
+            # If we have "import mod1, mod2, ..." we only use "mod1"
+            # to determine if they must be lazily imported.
+            # This problem can be avoided if we use the lazy keyword
+            # instead of relying on having "__lazy_modules__" defined
+            # in the original source.
+            if "," in module_name:
+                module_name = module_name.split(",")[0]
+            if (
+                module_name in original__lazy_modules__
+            ):  # lazy import without lazy keyword!
+                first_token.string = "with lazy_importer(): import"
+                lazy_importer_needed = True
+            new_lines.append(line)
+            continue
+
+        if first_token == "from":
+            module_name = ""
+            for token in line[1:]:
+                if token.string == "import":
+                    break
+                module_name += token.string
+            if (
+                module_name in original__lazy_modules__
+            ):  # lazy import without lazy keyword!
+                first_token.string = "with lazy_importer(): from"
+                lazy_importer_needed = True
+            new_lines.append(line)
+            continue
+
+        if first_token != "lazy":
+            new_lines.append(line)
+            continue
+        if second_token.string not in ["import", "from"]:
+            new_lines.append(line)
+            continue
+
+        # Ensure that we are not using a lazy import where it would be a SyntaxError
+        if syntax_error_in_code_block(stack, line, filename):
+            return "\n"
+
+        # first token is now "lazy" and second token is either "import" or "from"
+        module_name = ""
+        for token in line[2:]:
+            if token.string == "import" or token.string == "\n":
+                break
+            module_name += token.string
+
+        if "," in module_name:
+            module_names = module_name.split(",")
+        else:
+            module_names = [module_name]
+        for module_name in module_names:
+            lazily_imported_modules.add(module_name)
+
+        first_token.string = "with lazy_importer():"
+        lazy_importer_needed = True
+        line[0] = first_token
+        new_lines.append(line)
+
+    if not lazy_importer_needed:
+        return source
+
+    import_line = "from ideas.included._lazy_importer import lazy_importer\n"
+    lazily_imported_modules_line = ""
+    if lazily_imported_modules:
+        lazily_imported_modules_line = (
+            f"__lazy_modules__ = {repr(lazily_imported_modules)}\n"
+        )
+    new_lines.insert(insertion_index, [import_line + lazily_imported_modules_line])
+    new_source = untokenize(new_lines)
+    if filename == "*Ideas Console*":
+        print(new_source)
+        return "\n"
+    return new_source
+
 
 # --- Note about SyntaxError ---
 #
@@ -77,10 +246,10 @@ def _syntax_error_in_one_liner(line, filename):
     #  ["async", "def", "class", "try", "except", "finally"]
     first_token = line[0]
     try:
-        text = token_utils.untokenize(line)
+        text = untokenize(line)
     except Exception:
         text = "<source not available>"
-    for token, next_ in token_utils.pairwise(line):
+    for token, next_ in pairwise(line):
         if token == "lazy" and next_ == "import":
             if first_token == "class":
                 raise LazySyntaxError(
@@ -148,7 +317,7 @@ def _syntax_error_in_code_block(stack, line, filename):
     """Raise SyntaxError when 'lazy' is used incorrectly as noted in PEP 810"""
     first_token, second_token = line[0], line[1]
     try:
-        text = token_utils.untokenize(line)
+        text = untokenize(line)
     except Exception:
         text = "<source not available>"
 
@@ -176,7 +345,7 @@ def _syntax_error_in_code_block(stack, line, filename):
     ) or stack.is_token_in_named_block(first_token, "async")
     if inside_def:
         try:
-            text = token_utils.untokenize(line)
+            text = untokenize(line)
         except Exception:
             text = "<source not available>"
         if second_token == "import":
@@ -199,7 +368,7 @@ def _syntax_error_in_code_block(stack, line, filename):
     inside_class = stack.is_token_in_named_block(first_token, "class")
     if inside_class:
         try:
-            text = token_utils.untokenize(line)
+            text = untokenize(line)
         except Exception:
             text = "<source not available>"
         if second_token == "import":
@@ -222,7 +391,7 @@ def _syntax_error_in_code_block(stack, line, filename):
     inside_try = stack.is_token_in_named_block(first_token, "try")
     if inside_try:
         try:
-            text = token_utils.untokenize(line)
+            text = untokenize(line)
         except Exception:
             text = "<source not available>"
         if second_token == "import":
@@ -241,148 +410,3 @@ def _syntax_error_in_code_block(stack, line, filename):
                 offset=first_token.start_col,
                 text=text,
             )
-
-
-def transform_source(source, filename="<string>", **_kwargs):
-    """Transforms the source so that the lazy keyword is replaced
-    by a context manager."""
-    global CONSOLE_WARNING
-    if filename.endswith("_lazy_importer.py"):
-        return source
-    if filename == "*Ideas Console*":
-        if CONSOLE_WARNING:
-            print("\nIMPORTANT: Code execution disabled in the console.\n")
-            print("  Showing only the result of the code transformation\n")
-            CONSOLE_WARNING = False
-    assert sys.version_info < (3, 15)
-
-    # This source transformation will:
-    # 1. raise a SyntaxError is the lazy keyword is used in an inappropriate context.
-    # 2. Ensure that any module docstring present will still be the first token
-    #    after transformation
-    # 3. Ensure that any `from __future__ import ...` line present will not be
-    #    preceded by other statements
-    # 4. Replace the lazy keyword by the context manager "with lazy_importer():"
-    #    ensuring that it is imported.
-    # 5. Extract the fully qualified module names from either 'lazy import module.name'
-    #    or 'lazy from module.name import ...' and ensure it is added to
-    #    "__lazy_modules__"
-
-    lines = token_utils.get_logical_lines(source)
-    stack = token_utils.IndentStack()
-    lazy_importer_needed = False
-    lazily_imported_modules = set()
-    original__lazy_modules__ = set()
-
-    new_lines = []
-    insertion_index = 0
-    for index, line in enumerate(lines):
-        stack.update(line)
-        if len(line) <= 2:
-            new_lines.append(line)
-            continue
-
-        first_token, second_token = line[0], line[1]
-        if insertion_index == 0:
-            if first_token == "from" and second_token == "__future__":
-                insertion_index = index + 1
-            else:
-                insertion_index = index
-
-        if first_token in ["def", "class", "async", "try", "except", "finally"]:
-            # Guard against the possibility that we have a one liner like
-            #    def test(): lazy import ...
-            # which would be a syntax error which will be raised
-            # unless we are using the Ideas Console
-            if syntax_error_in_one_liner(line, filename):
-                return "\n"
-            new_lines.append(line)
-            continue
-
-        if first_token == "__lazy_modules__":
-            text = token_utils.untokenize(line)
-            value = text.split("=")[1]
-            container = set(ast.literal_eval(value))
-            # Python might not care about spaces between names like "os . path"
-            # but we do.
-            for name in container:
-                name = name.replace(" ", "")
-                lazily_imported_modules.add(name)
-                original__lazy_modules__.add(name)
-            continue
-
-        if first_token == "import":
-            module_name = ""
-            for token in line[1:]:
-                if token.string == "\n":
-                    break
-                module_name += token.string
-            if (
-                module_name in original__lazy_modules__
-            ):  # lazy import without lazy keyword!
-                first_token.string = "with lazy_importer(): import"
-                lazy_importer_needed = True
-            new_lines.append(line)
-            continue
-
-        if first_token == "from":
-            module_name = ""
-            for token in line[1:]:
-                if token.string == "import":
-                    break
-                module_name += token.string
-            if (
-                module_name in original__lazy_modules__
-            ):  # lazy import without lazy keyword!
-                first_token.string = "with lazy_importer(): from"
-                lazy_importer_needed = True
-            new_lines.append(line)
-            continue
-
-        if first_token != "lazy":
-            new_lines.append(line)
-            continue
-        if second_token.string not in ["import", "from"]:
-            new_lines.append(line)
-            continue
-
-        # Ensure that we are not using a lazy import where it would be a SyntaxError
-        if syntax_error_in_code_block(stack, line, filename):
-            return "\n"
-
-        # first token is now "lazy" and second token is either "import" or "from"
-        module_name = ""
-        for token in line[2:]:
-            if token.string == "import" or token.string == "\n":
-                break
-            module_name += token.string
-        lazily_imported_modules.add(module_name)
-
-        first_token.string = "with lazy_importer():"
-        lazy_importer_needed = True
-        line[0] = first_token
-        new_lines.append(line)
-
-    if not lazy_importer_needed:
-        return source
-
-    import_line = "from ideas.included._lazy_importer import lazy_importer\n"
-    lazily_imported_modules_line = ""
-    if lazily_imported_modules:
-        lazily_imported_modules_line = (
-            f"__lazy_modules__ = {repr(lazily_imported_modules)}\n"
-        )
-    new_lines.insert(insertion_index, [import_line + lazily_imported_modules_line])
-    new_source = token_utils.untokenize(new_lines)
-    if filename == "*Ideas Console*":
-        print(new_source)
-        return "\n"
-    return new_source
-
-
-def add_hook(**_kwargs):
-    """Creates and automatically adds the import hook in sys.meta_path"""
-    if sys.version_info >= (3, 15):
-        return None
-    hook = create_hook(transform_source=transform_source, name=__name__)
-    return hook
