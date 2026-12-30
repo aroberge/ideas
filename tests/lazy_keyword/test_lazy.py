@@ -209,3 +209,4 @@ def test_lazy_import_via_lazy_modules_variable():
 
     assert not lazy_modules_example.json_loaded
     assert lazy_modules_example.decimal_loaded
+    assert not lazy_modules_example.math_loaded

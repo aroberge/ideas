@@ -325,7 +325,21 @@ def transform_source(source, filename="<string>", **_kwargs):
             new_lines.append(line)
             continue
 
-        elif first_token != "lazy":
+        if first_token == "from":
+            module_name = ""
+            for token in line[1:]:
+                if token.string == "import":
+                    break
+                module_name += token.string
+            if (
+                module_name in original__lazy_modules__
+            ):  # lazy import without lazy keyword!
+                first_token.string = "with lazy_importer(): from"
+                lazy_importer_needed = True
+            new_lines.append(line)
+            continue
+
+        if first_token != "lazy":
             new_lines.append(line)
             continue
         if second_token.string not in ["import", "from"]:
