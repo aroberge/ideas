@@ -1,3 +1,9 @@
+def test():  # linenumber = 0
+    # Simple function at the top that helps verify
+    # that any inserted code will be done above it.
+    # An earlier version got an off-by-one error in this situation.
+    pass
+
 import sys
 if 'json' in sys.modules:
     del sys.modules['json']

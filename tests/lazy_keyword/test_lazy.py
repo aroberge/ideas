@@ -25,6 +25,8 @@ def test_add_hook():
 def test_null_test():
     null_test = "import math"
     assert null_test == transform_source(null_test)
+    lazy_identifier_in_function = "def test():\n from lazy import something"
+    assert lazy_identifier_in_function == transform_source(lazy_identifier_in_function)
 
 
 def test_lazy_not_allowed_inside_functions():
@@ -161,6 +163,9 @@ from ideas.included._lazy_importer import lazy_importer
 __lazy_modules__ = {'math'}
 with lazy_importer(): import math
 """
+    assert simple_docstring_with_future_statement_out == transform_source(
+        simple_docstring_with_future_statement_in
+    )
 
 
 @pytest.mark.skipif(sys.version_info > (3, 14), reason="requires python3.14 or lower")
@@ -219,3 +224,14 @@ def test_lazy_modules_separated_by_comma():
     assert not lazy_example2.json_loaded
     assert not lazy_example2.math_loaded
     assert lazy_example2.math_loaded_after
+
+
+def test_lazy_import_ignore_lazy_modules_variable():
+    # This test verifies that even if a name is defined in __lazy_modules__,
+    # it will not be lazily imported if the import statement is made within a
+    # function body, class body or try/except code block
+    #
+    hook = lazy_keyword.add_hook()
+    from . import lazy_modules_example2
+
+    assert not hasattr(lazy_modules_example2, "lazy_importer")
