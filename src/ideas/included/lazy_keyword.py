@@ -117,7 +117,7 @@ def transform_source(source, filename="<string>", **_kwargs):
 
         if first_token == "__lazy_modules__":
             text = untokenize(line)
-            value = text.split("=")[1]
+            value = text.split("=")[1].strip()
             container = set(ast.literal_eval(value))
             # Python might not care about spaces between names like "os . path"
             # but we do.
