@@ -1,6 +1,7 @@
 # Code for the loader
 
 import ast
+import traceback
 
 from importlib.abc import Loader
 from importlib.util import decode_source
@@ -134,12 +135,11 @@ class IdeasLoader(Loader):  # pylint: disable=R0902
         else:
             try:
                 exec(code_object, module.__dict__)  # pylint: disable=W0122
-            except Exception:
+            except Exception as e:
                 if ideas_state.verbose:
-                    print(
-                        "An exception was raised while attempting to execute the code object."
-                    )
-                raise
+                    print("An exception was raised while attempting exec the code.")
+                tb = e.__traceback__.tb_next if e.__traceback__ else None
+                traceback.print_exception(type(e), e, tb)
 
     def exec_module(self, module):
         """Import the source code, transform it before executing it so that
