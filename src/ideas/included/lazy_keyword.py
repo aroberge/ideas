@@ -9,6 +9,7 @@ In Python 3.15, the ``lazy`` keyword was introduced, implementing
 """
 
 import ast
+import linecache
 import sys
 from ideas import create_hook
 from token_utils import (
@@ -32,6 +33,23 @@ def add_hook(**_kwargs):
         return None
     hook = create_hook(transform_source=transform_source, name=__name__)
     return hook
+
+
+def register_modified_source(filename: str, modified_source: str):
+    """Register modified source for proper traceback display"""
+    # When we modify the source by adding lines,
+    # traceback might display the wrong error lines since they
+    # retrieve the unmodified source from the disk.
+    # This is meant to correct this.
+    lines = [line + "\n" for line in modified_source.splitlines()]
+    # Format: (size, mtime, lines, fullname)
+    # Setting mtime to None prevents linecache from invalidating it against disk
+    linecache.cache[filename] = (
+        len(modified_source),
+        None,
+        lines,
+        filename,
+    )
 
 
 def transform_source(source, filename="<string>", **_kwargs):
@@ -187,8 +205,7 @@ def transform_source(source, filename="<string>", **_kwargs):
         print(new_source)
         return "\n"
 
-    if "lazy_modules_example2" in filename:
-        print(new_source)
+    register_modified_source(filename, new_source)
     return new_source
 
 
