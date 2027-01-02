@@ -11,7 +11,6 @@ In Python 3.15, the ``lazy`` keyword was introduced, implementing
 import ast
 import sys
 from ideas import create_hook
-from ideas.utils import register_modified_source
 from token_utils import (
     get_logical_lines,
     IndentStack,
@@ -187,8 +186,6 @@ def transform_source(source, filename="<string>", **_kwargs):
     if filename == "*Ideas Console*":
         print(new_source)
         return "\n"
-
-    register_modified_source(filename, new_source)
     return new_source
 
 

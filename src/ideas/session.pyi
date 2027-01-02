@@ -38,7 +38,7 @@ class State:
     def source_transforms(
         self,
         source: str,
-        filename: str | None = None,
+        filename: str = "",
         module: ModuleType | None = None,
         callback_params: dict[str, Any] | None = None,
         console_dict: dict[str, Any] | None = None,

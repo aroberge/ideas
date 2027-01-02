@@ -5,7 +5,6 @@ A few utility functions for this project.
 """
 
 from typing import final
-import linecache
 import os
 import sys
 import uuid
@@ -26,23 +25,6 @@ HOME = os.path.expanduser("~")
 @final
 class DEFAULT:
     pass
-
-
-def register_modified_source(filename: str, modified_source: str):
-    """Register modified source for proper traceback display"""
-    # When we modify the source by adding lines,
-    # traceback might display the wrong error lines since they
-    # retrieve the unmodified source from the disk.
-    # This is meant to correct this.
-    lines = [line + "\n" for line in modified_source.splitlines()]
-    # Format: (size, mtime, lines, fullname)
-    # Setting mtime to None prevents linecache from invalidating it against disk
-    linecache.cache[filename] = (
-        len(modified_source),
-        None,
-        lines,
-        filename,
-    )
 
 
 def shorten_path(path):

@@ -8,10 +8,28 @@ configuration choice during a single run/session."""
 # the interactive console in sync with changes introduced by
 # various transformers.
 
+import linecache
 import sys
 import traceback
 
 from ideas.ideas_hook import IdeasHook
+
+
+def register_modified_source(filename: str, modified_source: str):
+    """Register modified source for proper traceback display"""
+    # When we modify the source by adding lines,
+    # traceback might display the wrong error lines since they
+    # retrieve the unmodified source from the disk.
+    # This is meant to correct this.
+    lines = [line + "\n" for line in modified_source.splitlines()]
+    # Format: (size, mtime, lines, fullname)
+    # Setting mtime to None prevents linecache from invalidating it against disk
+    linecache.cache[filename] = (
+        len(modified_source),
+        None,
+        lines,
+        filename,
+    )
 
 
 class State:
@@ -243,7 +261,7 @@ class State:
     def source_transforms(
         self,
         source,
-        filename=None,
+        filename="",
         module=None,
         callback_params=None,
         console_dict=None,
@@ -253,6 +271,7 @@ class State:
 
         Returns a new source.
         """
+        original_source = source
         if kwargs:
             print(
                 "FatalError: unkown argument in session.State.source_transform:", kwargs
@@ -269,6 +288,9 @@ class State:
                     callback_params=hook.callback_params,
                     console_dict=console_dict,
                 )
+
+        if original_source.rstrip() != source.rstrip():
+            register_modified_source(filename=filename, modified_source=source)
 
         return source
 
